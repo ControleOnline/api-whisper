@@ -92,7 +92,13 @@ def deliver(json_path):
     with open(json_path, encoding="utf-8") as f:
         payload = json.load(f)
     endpoint = payload.pop("callback", "") or API_ENDPOINT
-    headers = {"Content-Type": "application/json", "X-Whisper-Token": CALLBACK_TOKEN, "App-Domain": payload["domain"]}
+    # The API host's firewall answers 403 to the default "python-requests" User-Agent (app-community#1768).
+    headers = {
+        "Content-Type": "application/json",
+        "X-Whisper-Token": CALLBACK_TOKEN,
+        "App-Domain": payload["domain"],
+        "User-Agent": "ControleOnline-Whisper/1.0",
+    }
     try:
         response = requests.post(endpoint, json=payload, headers=headers, timeout=30)
         ok = 200 <= response.status_code < 300
