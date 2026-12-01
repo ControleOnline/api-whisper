@@ -1,13 +1,14 @@
 {
-  "version": "1.1.0",
+  "version": "1.1.1",
   "rc": 1,
-  "branch": "rc/1.1.0-rc.1",
-  "baseMaster": "6b03fd2405a09ed9be9c8ba3db6029c6e3e99c46",
+  "branch": "rc/1.1.1-rc.1",
+  "baseMaster": "6b85fb6c491b3f6b2fb020e7a99fda848fada243",
+  "baseTag": "v1.1.0",
   "tasks": [
-    10
+    1768
   ],
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-whisper": "84a919d3aab7e6763e0dde962736e9c7d2dbcd04"
+    "ControleOnline/api-whisper": "2d6024128a4d8622333c4c28fa829e422483eaa8"
   }
 }
