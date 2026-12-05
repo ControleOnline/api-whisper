@@ -104,7 +104,7 @@ Veja `.env.sample`:
 
 ## Contato para Desenvolvedores
 
-<a href="https://chat.whatsapp.com/KtplmnuqcXK9nIETLcYBGt" target="_blank">
+<a href="https://chat.whatsapp.com/EjMN2VQ8jnf2J02FYtzitq" target="_blank">
   <img src="https://static.whatsapp.net/rsrc.php/yZ/r/JvsnINJ2CZv.svg" width="32" /> Grupo WhatsApp
 </a>
 
