@@ -79,6 +79,23 @@ class TtsTest(unittest.TestCase):
             self.assertEqual(tts.clean_text("palavra outra terceira"), "palavra")
 
 
+class PauseTest(unittest.TestCase):
+    def test_silence_between_sentences(self):
+        class Chunk:
+            sample_rate = 10
+            audio_int16_bytes = b"\1\1"
+
+        class Voice:
+            def synthesize(self, text, syn_config=None):
+                return [Chunk(), Chunk()]
+
+        voices = tts._Voices()
+        voices._loaded["v"] = Voice()
+        pcm, rate = voices.synthesize("v", "Uma. Duas.", 1.0, 0.5)
+        self.assertEqual(rate, 10)
+        self.assertEqual(pcm, b"\1\1" + b"\0\0" * 5 + b"\1\1")
+
+
 class RealSynthesisTest(unittest.TestCase):
     """Runs only when a real voice and ffmpeg are available (TTS_TEST_VOICES_DIR)."""
 

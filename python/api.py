@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 from dotenv import load_dotenv
 from fastapi import FastAPI, Form, Header, HTTPException, UploadFile
 from fastapi.responses import RedirectResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import tts
 
@@ -43,7 +43,7 @@ def require_token(token: str):
 
 
 class SpeakRequest(BaseModel):
-    text: str
+    text: str = Field(max_length=20000)
     voice: str = ""
     speed: float = 1.0
     pause: float = 0.3

@@ -124,11 +124,14 @@ class _Voices:
 
         with self._lock:
             voice = self._load(voice_id)
-            config = SynthesisConfig(length_scale=1.0 / speed, sentence_silence=pause)
+            config = SynthesisConfig(length_scale=1.0 / speed)
             pcm = bytearray()
             rate = 22050
-            for chunk in voice.synthesize(text, syn_config=config):
+            # One chunk per sentence; synthesize() ignores sentence_silence (only synthesize_wav applies it).
+            for i, chunk in enumerate(voice.synthesize(text, syn_config=config)):
                 rate = chunk.sample_rate
+                if i > 0 and pause > 0:
+                    pcm.extend(b"\0\0" * int(rate * pause))
                 pcm.extend(chunk.audio_int16_bytes)
             self._last_used = time.time()
             return bytes(pcm), rate
