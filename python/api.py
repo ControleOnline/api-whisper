@@ -1,6 +1,8 @@
-"""Receives audio files to transcribe (queued on disk, processed by worker.py).
+"""Receives audio files to transcribe (queued on disk, processed by worker.py) and speaks text (TTS).
 
 POST /transcrip  (multipart: domain, id, audio) — header X-Whisper-Token required.
+POST /speak      (JSON: text, voice, speed, pause) -> audio/ogg (Opus) — header X-Whisper-Token required.
+GET  /voices     installed voices — header X-Whisper-Token required.
 """
 import hmac
 import json
@@ -10,7 +12,10 @@ from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Form, Header, HTTPException, UploadFile
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
+from pydantic import BaseModel
+
+import tts
 
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 AUDIO_IN = os.path.join(BASE_DIR, "var/audio")
@@ -29,6 +34,19 @@ ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 EXTENSIONS = {".webm", ".ogg", ".oga", ".opus", ".mp3", ".m4a", ".mp4", ".aac", ".wav", ".amr", ".3gp"}
 
 app = FastAPI(title="Controle Online Transcription API")
+tts.start_idle_release(int(os.getenv("TTS_IDLE_UNLOAD", "300")))
+
+
+def require_token(token: str):
+    if not WHISPER_TOKEN or not hmac.compare_digest(token, WHISPER_TOKEN):
+        raise HTTPException(status_code=401, detail="invalid token")
+
+
+class SpeakRequest(BaseModel):
+    text: str
+    voice: str = ""
+    speed: float = 1.0
+    pause: float = 0.3
 
 
 @app.get("/")
@@ -49,8 +67,7 @@ async def transcrip(
     callback_url: str = Form(default=""),
     x_whisper_token: str = Header(default=""),
 ):
-    if not WHISPER_TOKEN or not hmac.compare_digest(x_whisper_token, WHISPER_TOKEN):
-        raise HTTPException(status_code=401, detail="invalid token")
+    require_token(x_whisper_token)
     if not DOMAIN_RE.match(domain) or ".." in domain or not ID_RE.match(id):
         raise HTTPException(status_code=400, detail="invalid domain or id")
 
@@ -80,3 +97,28 @@ async def transcrip(
     os.replace(file_path + ".part", file_path)
 
     return {"status": "queued", "id": id, "domain": domain}
+
+
+@app.get("/voices")
+def voices(x_whisper_token: str = Header(default="")):
+    require_token(x_whisper_token)
+    installed = tts.list_voices()
+    ids = [v["id"] for v in installed]
+    default = tts.default_voice() if tts.default_voice() in ids else (ids[0] if ids else None)
+    return {
+        "voices": installed,
+        "default": default,
+        "speed": {"min": tts.SPEED_MIN, "max": tts.SPEED_MAX, "default": 1.0},
+        "pause": {"min": tts.PAUSE_MIN, "max": tts.PAUSE_MAX, "default": 0.3},
+    }
+
+
+# Plain def: FastAPI runs it in a worker thread, the synthesis does not block the event loop.
+@app.post("/speak")
+def speak(request: SpeakRequest, x_whisper_token: str = Header(default="")):
+    require_token(x_whisper_token)
+    try:
+        audio, voice = tts.speak(request.text, request.voice, request.speed, request.pause)
+    except tts.TtsError as e:
+        raise HTTPException(status_code=e.status, detail=str(e)) from e
+    return Response(content=audio, media_type="audio/ogg", headers={"X-Voice": voice})
