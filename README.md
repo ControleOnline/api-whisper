@@ -1,7 +1,7 @@
 
 # Whisper Worker + API
 
-Pipeline assíncrono de transcrição de áudio utilizando Whisper.
+Pipeline assíncrono de transcrição de áudio utilizando Whisper e síntese de voz (texto → áudio) com Piper, para a IA responder por áudio.
 
 ---
 
@@ -28,9 +28,12 @@ Este projeto implementa um pipeline assíncrono para transcrição de áudios us
 
 ```
 python/
-  api.py           # API para recebimento dos áudios
+  api.py           # API: recebe áudios (/transcrip) e fala textos (/speak, /voices)
+  tts.py           # Síntese de voz local (Piper) + conversão para OGG/Opus
   worker.py        # Worker responsável pela transcrição
+tests/             # python -m unittest discover -s tests
 var/
+  voices/{voz}.onnx(.json)  # Vozes Piper (deploy/download-voices.sh)
   audio/{domain}/{id}.ext   # Áudios recebidos
   transcripted/{id}.json    # Transcrições geradas
 .env                # Variáveis de ambiente
@@ -49,6 +52,7 @@ venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu   # 
 venv/bin/pip install -r requirements.txt
 sudo apt-get install -y ffmpeg
 cp .env.sample .env && chmod 600 .env   # edite os segredos
+deploy/download-voices.sh                # vozes pt-BR do Piper em var/voices
 ```
 
 ### Produção (w.controleonline.com)
@@ -71,6 +75,10 @@ Veja `.env.sample`:
 | `WHISPER_MODEL` | modelo (`tiny`, `base`, `small`…) — padrão `base` |
 | `WHISPER_IDLE_UNLOAD` | segundos ociosos até liberar o modelo da memória |
 | `MAX_UPLOAD_MB` | tamanho máximo do áudio |
+| `TTS_VOICES_DIR` | pasta das vozes Piper — padrão `var/voices` |
+| `TTS_DEFAULT_VOICE` | voz usada quando a pedida não existe — padrão `pt_BR-faber-medium` |
+| `TTS_MAX_CHARS` | tamanho máximo do texto falado (corta na última palavra) |
+| `TTS_IDLE_UNLOAD` | segundos ociosos até liberar a voz da memória |
 | `CALLBACK_HOSTS` | hosts aceitos em `callback_url` (uma instância atende dev, staging e produção) |
 
 ---
@@ -87,6 +95,17 @@ Veja `.env.sample`:
 - `id`: identificador (letras, números, `_`, `-`)
 - `callback_url` (opcional): para onde enviar o texto; só hosts de `CALLBACK_HOSTS`, https
 - `audio`: arquivo (`webm`, `ogg`, `opus`, `mp3`, `m4a`, `mp4`, `aac`, `wav`, `amr`, `3gp`)
+
+**POST** `/speak` (JSON) — header `X-Whisper-Token` obrigatório. Devolve `audio/ogg` (Opus, mono: o WhatsApp toca como mensagem de voz) e o header `X-Voice` com a voz usada.
+
+- `text`: texto a falar (markdown e links são limpos)
+- `voice`: id da voz (de `/voices`); voz desconhecida usa a padrão
+- `speed`: velocidade, de `0.5` a `2.0` (padrão `1.0`)
+- `pause`: pausa entre frases em segundos, de `0` a `2` (padrão `0.3`)
+
+**GET** `/voices` — header `X-Whisper-Token` obrigatório → `{voices: [{id, label, language, quality}], default, speed, pause}`.
+
+Engine: [Piper](https://github.com/OHF-Voice/piper1-gpl) (open-source, roda local em CPU). Vozes pt-BR: faber, cadu, jeff e edresson. Outra voz Piper entra só copiando `{id}.onnx` + `{id}.onnx.json` para `var/voices` (ou `deploy/download-voices.sh <id>`). A personalidade e a cadência descritas no admin entram no texto da resposta (prompt da IA); aqui ficam a voz, a velocidade e as pausas.
 
 **GET** `/health` → `{"status": "ok"}`
 
