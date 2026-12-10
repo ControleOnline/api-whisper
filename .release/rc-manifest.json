@@ -1,15 +1,15 @@
 {
-  "version": "1.1.2",
+  "version": "1.1.3",
   "rc": 1,
-  "branch": "rc/1.1.2-rc.1",
-  "baseMaster": "23fb021b7e43ad15a35710848001f129ebf25ee2",
-  "baseTag": "v1.1.1",
+  "branch": "rc/1.1.3-rc.1",
+  "baseMaster": "73b1c7a92500c7bd446a4c22ba5b1e18b1ae87e8",
+  "baseTag": "v1.1.2",
   "tasks": [
-    1828
+    19
   ],
-  "taskRepository": "ControleOnline/app-community",
+  "taskRepository": "ControleOnline/api-whisper",
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-whisper": "9420c9610a15494735f72c237c77b931d6af00a8"
+    "ControleOnline/api-whisper": "ecc01c751cd1aabbd88d3791e5e2b5c381b2c0de"
   }
 }
