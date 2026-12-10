@@ -1,8 +1,8 @@
 """Receives audio files to transcribe (queued on disk, processed by worker.py) and speaks text (TTS).
 
 POST /transcrip  (multipart: domain, id, audio) — header X-Whisper-Token required.
-POST /speak      (JSON: text, voice, speed, pause) -> audio/ogg (Opus) — header X-Whisper-Token required.
-GET  /voices     installed voices — header X-Whisper-Token required.
+POST /speak      (JSON: text, voice, engine, speed, pause) -> audio/ogg (Opus) — header X-Whisper-Token required.
+GET  /voices     voices of every available engine (engine, gender, language) — header X-Whisper-Token required.
 """
 import hmac
 import json
@@ -45,6 +45,8 @@ def require_token(token: str):
 class SpeakRequest(BaseModel):
     text: str = Field(max_length=20000)
     voice: str = ""
+    # Optional: piper, edge, kokoro or gemini. Used when the voice is missing or not available.
+    engine: str = ""
     speed: float = 1.0
     pause: float = 0.3
 
@@ -107,6 +109,7 @@ def voices(x_whisper_token: str = Header(default="")):
     default = tts.default_voice() if tts.default_voice() in ids else (ids[0] if ids else None)
     return {
         "voices": installed,
+        "engines": sorted({v["engine"] for v in installed}),
         "default": default,
         "speed": {"min": tts.SPEED_MIN, "max": tts.SPEED_MAX, "default": 1.0},
         "pause": {"min": tts.PAUSE_MIN, "max": tts.PAUSE_MAX, "default": 0.3},
@@ -118,7 +121,7 @@ def voices(x_whisper_token: str = Header(default="")):
 def speak(request: SpeakRequest, x_whisper_token: str = Header(default="")):
     require_token(x_whisper_token)
     try:
-        audio, voice = tts.speak(request.text, request.voice, request.speed, request.pause)
+        audio, voice = tts.speak(request.text, request.voice, request.speed, request.pause, request.engine or None)
     except tts.TtsError as e:
         raise HTTPException(status_code=e.status, detail=str(e)) from e
-    return Response(content=audio, media_type="audio/ogg", headers={"X-Voice": voice})
+    return Response(content=audio, media_type="audio/ogg", headers={"X-Voice": voice, "X-Engine": tts.engine_of(voice)})

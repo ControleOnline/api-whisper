@@ -79,6 +79,9 @@ Veja `.env.sample`:
 | `TTS_DEFAULT_VOICE` | voz usada quando a pedida não existe — padrão `pt_BR-faber-medium` |
 | `TTS_MAX_CHARS` | tamanho máximo do texto falado (corta na última palavra) |
 | `TTS_IDLE_UNLOAD` | segundos ociosos até liberar a voz da memória |
+| `TTS_ENGINES` | motores de voz permitidos, separados por vírgula — padrão `piper,edge,kokoro,gemini` |
+| `GEMINI_API_KEY` | chave do Gemini (plano gratuito) para as vozes `gemini:*`; sem ela o motor não aparece |
+| `GEMINI_TTS_MODEL` | modelo de TTS do Gemini — padrão `gemini-2.5-flash-preview-tts` |
 | `CALLBACK_HOSTS` | hosts aceitos em `callback_url` (uma instância atende dev, staging e produção) |
 
 ---
@@ -134,3 +137,17 @@ Engine: [Piper](https://github.com/OHF-Voice/piper1-gpl) (open-source, roda loca
 <a href="https://github.com/ControleOnline/api-whisper/graphs/contributors" target="_blank">
   <img src="https://contrib.rocks/image?repo=ControleOnline/api-whisper" />
 </a>
+
+
+## Motores de voz (TTS)
+
+`GET /voices` lista as vozes de todos os motores disponíveis, com `engine`, `gender` e `language`. `POST /speak` aceita `voice` (id da lista) e, opcionalmente, `engine`. Se a voz não existir, usa a primeira voz desse motor. A saída é sempre OGG/Opus mono, como nota de voz do WhatsApp.
+
+| Motor | Ids | Onde roda | Vozes pt-BR |
+|---|---|---|---|
+| Piper | nome do arquivo (`pt_BR-faber-medium`) | local, CPU | masculinas |
+| Edge | `edge:pt-BR-FranciscaNeural` | online, sem chave | femininas e masculina |
+| Kokoro | `kokoro:pf_dora` | local, CPU (~330 MB enquanto carregado) | feminina e masculinas |
+| Gemini | `gemini:Kore` | online, plano gratuito (`GEMINI_API_KEY`) | femininas e masculinas (multilíngues) |
+
+Os motores locais só carregam no primeiro uso e saem da memória depois de `TTS_IDLE_UNLOAD` segundos ociosos. O XTTS-v2 ficou de fora: ele precisa de cerca de 2 GB de RAM, acima do que o servidor compartilhado comporta.
