@@ -6,5 +6,12 @@ python-dotenv
 python-multipart
 # Text to speech (POST /speak): local Piper voices in var/voices
 piper-tts==1.9.0
+# More engines (api-whisper#22); each one is listed in /voices only when installed/configured (TTS_ENGINES).
+# Edge neural voices (online, no key; female and male pt-BR)
+edge-tts>=7.0
+# Kokoro (local, CPU, ~330 MB while loaded; female pt-BR "pf_dora"). Uses the CPU torch above and espeak-ng.
+kokoro>=0.9.4
+numpy
+# Gemini TTS uses only requests + GEMINI_API_KEY (free tier).
 # torch: install the CPU build first (no CUDA, ~10x smaller):
 #   pip install torch --index-url https://download.pytorch.org/whl/cpu
