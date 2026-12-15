@@ -1,0 +1,54 @@
+name: Build whisper.cpp (whisper-cli)
+
+# Builds the transcription binary used by python/worker.py (api-whisper#26).
+# The production host has no compiler, so the binary is built here on the same
+# Ubuntu release (glibc) and installed with deploy/install-whisper-cpp.sh.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - deploy/whisper-cpp.version
+      - .github/workflows/whisper-cpp-build.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout whisper.cpp (pinned tag)
+        run: |
+          set -eu
+          tag=$(tr -d '[:space:]' < deploy/whisper-cpp.version)
+          git clone --depth 1 --branch "$tag" https://github.com/ggml-org/whisper.cpp.git src
+          echo "WHISPER_CPP_TAG=$tag" >> "$GITHUB_ENV"
+
+      - name: Build static whisper-cli
+        working-directory: src
+        # Portable x86_64 build (AVX2/FMA/F16C, no -march=native), static libs,
+        # no OpenMP/SDL/server: one self-contained binary that only needs glibc.
+        run: |
+          set -eu
+          cmake -B build -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON \
+            -DGGML_OPENMP=OFF \
+            -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DWHISPER_SDL2=OFF \
+            -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
+          cmake --build build -j"$(nproc)" --target whisper-cli
+          mkdir -p ../out
+          cp build/bin/whisper-cli ../out/whisper-cli
+          strip ../out/whisper-cli
+          echo "$WHISPER_CPP_TAG" > ../out/VERSION
+          (cd ../out && sha256sum whisper-cli > whisper-cli.sha256)
+          ldd ../out/whisper-cli || true
+          ls -la ../out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whisper-cli-${{ env.WHISPER_CPP_TAG }}-linux-x64
+          path: out/
+          retention-days: 90
