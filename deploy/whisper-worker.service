@@ -15,9 +15,10 @@ ExecStart=/home/whisper/api-whisper/venv/bin/python worker.py
 Restart=on-failure
 RestartSec=10
 # Small shared server: the worker can never take the box down.
-# whisper.cpp base model peaks at ~250 MB while transcribing (was ~700 MB with torch, api-whisper#26).
-MemoryHigh=400M
-MemoryMax=600M
+# whisper.cpp base model: ~250 MB RSS while transcribing (was ~700 MB with torch, api-whisper#26);
+# the cgroup also counts the ~150 MB model page cache, so 400M throttled it. Measured peak ~420 MB.
+MemoryHigh=500M
+MemoryMax=700M
 CPUQuota=150%
 Nice=10
 NoNewPrivileges=true
