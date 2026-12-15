@@ -2,13 +2,16 @@
 
 var/audio/{domain}/{id}.{ext}  ->  var/transcripted/{id}.json  ->  POST API_ENDPOINT
 
-The model is loaded only when there is work and released after WHISPER_IDLE_UNLOAD seconds idle,
-so the (small) server keeps its memory for the other services. Failed callbacks are retried.
+Transcription runs in whisper.cpp (bin/whisper-cli, C/C++), not in Python/torch (api-whisper#26):
+each file is converted to 16 kHz mono WAV with ffmpeg and transcribed by a short-lived whisper-cli
+process. The model is in memory only while that process runs, so the idle worker stays tiny and
+the shared server keeps its memory for the other services. Failed callbacks are retried.
 """
-import gc
 import json
 import logging
 import os
+import subprocess
+import tempfile
 import time
 
 import requests
@@ -25,35 +28,52 @@ API_ENDPOINT = os.getenv("API_ENDPOINT", "")
 CALLBACK_TOKEN = os.getenv("API_TOKEN", "")
 MODEL_NAME = os.getenv("WHISPER_MODEL", "base")
 LANGUAGE = os.getenv("WHISPER_LANGUAGE", "pt")
-IDLE_UNLOAD = int(os.getenv("WHISPER_IDLE_UNLOAD", "120"))
 POLL_SECONDS = float(os.getenv("POLL_SECONDS", "2"))
 RETRY_SECONDS = int(os.getenv("CALLBACK_RETRY_SECONDS", "60"))
+WHISPER_CPP_BIN = os.getenv("WHISPER_CPP_BIN") or os.path.join(BASE_DIR, "bin/whisper-cli")
+# ggml model from https://huggingface.co/ggerganov/whisper.cpp (deploy/install-whisper-cpp.sh).
+WHISPER_MODEL_PATH = os.getenv("WHISPER_MODEL_PATH") or os.path.join(BASE_DIR, f"var/models/ggml-{MODEL_NAME}.bin")
+WHISPER_THREADS = int(os.getenv("WHISPER_THREADS", "2"))
+# Greedy decoding (beam 1) is what openai-whisper's transcribe() did by default; whisper-cli
+# defaults to beam 5, which costs several times more CPU on this small server.
+WHISPER_BEAM_SIZE = int(os.getenv("WHISPER_BEAM_SIZE", "1"))
+WHISPER_TIMEOUT = int(os.getenv("WHISPER_TIMEOUT", "900"))
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("whisper-worker")
 
-_model = None
-_last_used = 0.0
 _next_try = {}
 
 
-def model():
-    global _model, _last_used
-    if _model is None:
-        import whisper  # heavy import: only when needed
-
-        log.info("loading model %s", MODEL_NAME)
-        _model = whisper.load_model(MODEL_NAME, device="cpu")
-    _last_used = time.time()
-    return _model
+class EngineMissing(RuntimeError):
+    """whisper-cli or the model is not installed: keep the audio queued instead of reporting empty text."""
 
 
-def release_idle_model():
-    global _model
-    if _model is not None and time.time() - _last_used > IDLE_UNLOAD:
-        log.info("releasing idle model")
-        _model = None
-        gc.collect()
+def engine_ready():
+    if not os.access(WHISPER_CPP_BIN, os.X_OK):
+        raise EngineMissing(f"whisper-cli not found or not executable: {WHISPER_CPP_BIN}")
+    if not os.path.isfile(WHISPER_MODEL_PATH):
+        raise EngineMissing(f"whisper model not found: {WHISPER_MODEL_PATH}")
+
+
+def run_whisper(path):
+    """Returns the text of an audio file (any format ffmpeg reads)."""
+    engine_ready()
+    with tempfile.TemporaryDirectory(prefix="whisper-") as tmp:
+        wav = os.path.join(tmp, "audio.wav")
+        subprocess.run(
+            ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+             "-i", path, "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav],
+            check=True, capture_output=True, timeout=WHISPER_TIMEOUT,
+        )
+        result = subprocess.run(
+            [WHISPER_CPP_BIN, "-m", WHISPER_MODEL_PATH, "-f", wav, "-l", LANGUAGE,
+             "-t", str(WHISPER_THREADS), "-bs", str(WHISPER_BEAM_SIZE),
+             "-nt", "-np"],
+            check=True, capture_output=True, text=True, timeout=WHISPER_TIMEOUT,
+        )
+    # -nt prints one plain segment per line: join them like openai-whisper's "text".
+    return " ".join(line.strip() for line in result.stdout.splitlines() if line.strip())
 
 
 def pending_audio():
@@ -69,11 +89,14 @@ def transcribe(path):
     out = os.path.join(TRANSCRIPTED, f"{file_id}.json")
     if os.path.exists(out):
         return
+    started = time.time()
     try:
-        result = model().transcribe(path, language=LANGUAGE, fp16=False)
-        text = (result.get("text") or "").strip()
+        text = run_whisper(path)
+    except EngineMissing:
+        raise
     except Exception as error:  # unreadable audio: report empty text, do not loop on it
-        log.warning("transcription failed for %s: %s", path, error)
+        detail = getattr(error, "stderr", "") or ""
+        log.warning("transcription failed for %s: %s %s", path, error, str(detail)[-300:])
         text = ""
     callback = ""
     meta = os.path.join(META, f"{file_id}.json")
@@ -83,7 +106,7 @@ def transcribe(path):
     with open(out + ".part", "w", encoding="utf-8") as f:
         json.dump({"id": file_id, "domain": domain, "text": text, "callback": callback}, f, ensure_ascii=False)
     os.replace(out + ".part", out)
-    log.info("transcribed %s/%s (%d chars)", domain, file_id, len(text))
+    log.info("transcribed %s/%s (%d chars, %.1fs)", domain, file_id, len(text), time.time() - started)
 
 
 def deliver(json_path):
@@ -122,14 +145,20 @@ def deliver(json_path):
 def main():
     os.makedirs(AUDIO_IN, exist_ok=True)
     os.makedirs(TRANSCRIPTED, exist_ok=True)
-    log.info("worker started (model %s, idle unload %ss)", MODEL_NAME, IDLE_UNLOAD)
+    log.info("worker started (whisper.cpp %s, model %s)", WHISPER_CPP_BIN, WHISPER_MODEL_PATH)
+    missing_logged = False
     while True:
-        for path in pending_audio():
-            transcribe(path)
+        try:
+            for path in pending_audio():
+                transcribe(path)
+            missing_logged = False
+        except EngineMissing as error:
+            if not missing_logged:
+                log.error("%s (audio stays queued)", error)
+                missing_logged = True
         for name in sorted(os.listdir(TRANSCRIPTED)):
             if name.endswith(".json"):
                 deliver(os.path.join(TRANSCRIPTED, name))
-        release_idle_model()
         time.sleep(POLL_SECONDS)
 
 

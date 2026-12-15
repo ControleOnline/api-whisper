@@ -31,3 +31,5 @@ htmlcov/
 .scrapy/
 .pyre/
 var/voices/
+bin/
+var/models/
