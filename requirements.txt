@@ -1,17 +1,17 @@
 fastapi
 uvicorn
-openai-whisper
 requests
 python-dotenv
 python-multipart
-# Text to speech (POST /speak): local Piper voices in var/voices
+# Transcription is NOT a Python dependency: worker.py runs whisper.cpp (bin/whisper-cli, C/C++),
+# installed by deploy/install-whisper-cpp.sh (api-whisper#26). No torch/openai-whisper needed.
+# Text to speech (POST /speak): local Piper voices in var/voices (onnxruntime, C++ inference).
 piper-tts==1.9.0
 # More engines (api-whisper#22); each one is listed in /voices only when installed/configured (TTS_ENGINES).
 # Edge neural voices (online, no key; female and male pt-BR)
 edge-tts>=7.0
-# Kokoro (local, CPU, ~330 MB while loaded; female pt-BR "pf_dora"). Uses the CPU torch above and espeak-ng.
-kokoro>=0.9.4
 numpy
 # Gemini TTS uses only requests + GEMINI_API_KEY (free tier).
-# torch: install the CPU build first (no CUDA, ~10x smaller):
-#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+# Kokoro (optional, local, CPU, ~330 MB while loaded) needs torch (~1 GB on disk) and espeak-ng,
+# which the small production server does not carry. Only install it where there is room:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install "kokoro>=0.9.4"
