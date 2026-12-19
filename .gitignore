@@ -30,3 +30,6 @@ htmlcov/
 .ipynb_checkpoints/
 .scrapy/
 .pyre/
+var/voices/
+bin/
+var/models/
