@@ -1,7 +1,7 @@
 
 # Whisper Worker + API
 
-Pipeline assíncrono de transcrição de áudio utilizando Whisper e síntese de voz (texto → áudio) com Piper, para a IA responder por áudio.
+Pipeline assíncrono de transcrição de áudio utilizando Whisper ([whisper.cpp](https://github.com/ggml-org/whisper.cpp), em C/C++) e síntese de voz (texto → áudio) com Piper, para a IA responder por áudio.
 
 ---
 
@@ -30,7 +30,9 @@ Este projeto implementa um pipeline assíncrono para transcrição de áudios us
 python/
   api.py           # API: recebe áudios (/transcrip) e fala textos (/speak, /voices)
   tts.py           # Síntese de voz local (Piper) + conversão para OGG/Opus
-  worker.py        # Worker responsável pela transcrição
+  worker.py        # Worker: fila + callback; transcreve chamando bin/whisper-cli (whisper.cpp)
+bin/whisper-cli    # whisper.cpp (deploy/install-whisper-cpp.sh; build no workflow whisper-cpp-build)
+var/models/        # modelo ggml (ggml-base.bin)
 tests/             # python -m unittest discover -s tests
 var/
   voices/{voz}.onnx(.json)  # Vozes Piper (deploy/download-voices.sh)
@@ -48,12 +50,20 @@ start.sh            # Script de inicialização
 
 ```bash
 python3 -m venv venv
-venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu   # CPU only
-venv/bin/pip install -r requirements.txt
+venv/bin/pip install -r requirements.txt   # sem torch: a transcrição é whisper.cpp
 sudo apt-get install -y ffmpeg
 cp .env.sample .env && chmod 600 .env   # edite os segredos
 deploy/download-voices.sh                # vozes pt-BR do Piper em var/voices
+gh run download <run-id> -R ControleOnline/api-whisper -D /tmp/wcpp   # artefato do workflow "Build whisper.cpp"
+deploy/install-whisper-cpp.sh /tmp/wcpp/whisper-cli-*-linux-x64       # bin/whisper-cli + var/models/ggml-base.bin
 ```
+
+### Transcrição em C (whisper.cpp) — api-whisper#26
+
+- O servidor de produção não tem compilador: o binário estático `whisper-cli` (só depende da glibc) é gerado pelo workflow `.github/workflows/whisper-cpp-build.yml` no Ubuntu 24.04, com a versão fixada em `deploy/whisper-cpp.version`.
+- Para atualizar o whisper.cpp: mude `deploy/whisper-cpp.version`, deixe o workflow gerar o artefato e rode `deploy/install-whisper-cpp.sh` com ele.
+- O worker converte o áudio para WAV 16 kHz mono (ffmpeg) e roda um `whisper-cli` por arquivo: o modelo só fica na memória durante a transcrição (~250 MB com `base`, contra ~700 MB do Python/torch).
+- Sem binário ou modelo, o worker deixa os áudios na fila (não devolve texto vazio) e registra o erro no journal.
 
 ### Produção (w.controleonline.com)
 
@@ -72,8 +82,11 @@ Veja `.env.sample`:
 | `WHISPER_TOKEN` | segredo exigido no header `X-Whisper-Token` do `POST /transcrip` |
 | `API_ENDPOINT` | endpoint da API principal que recebe `{id, domain, text}` |
 | `API_TOKEN` | segredo enviado no header `X-Whisper-Token` do callback |
-| `WHISPER_MODEL` | modelo (`tiny`, `base`, `small`…) — padrão `base` |
-| `WHISPER_IDLE_UNLOAD` | segundos ociosos até liberar o modelo da memória |
+| `WHISPER_MODEL` | modelo (`tiny`, `base`, `small`…) — padrão `base`; arquivo `var/models/ggml-<modelo>.bin` |
+| `WHISPER_THREADS` | threads do whisper.cpp — padrão `2` |
+| `WHISPER_BEAM_SIZE` | `1` = greedy (padrão, igual ao openai-whisper); `5` = beam search (mais CPU) |
+| `WHISPER_CPP_BIN` / `WHISPER_MODEL_PATH` | caminhos alternativos do binário e do modelo |
+| `WHISPER_TIMEOUT` | limite em segundos por transcrição — padrão `900` |
 | `MAX_UPLOAD_MB` | tamanho máximo do áudio |
 | `TTS_VOICES_DIR` | pasta das vozes Piper — padrão `var/voices` |
 | `TTS_DEFAULT_VOICE` | voz usada quando a pedida não existe — padrão `pt_BR-faber-medium` |
@@ -117,10 +130,10 @@ Engine: [Piper](https://github.com/OHF-Voice/piper1-gpl) (open-source, roda loca
 ## Fluxo de Funcionamento
 
 1. A API valida o token e grava o áudio em `var/audio/{domain}/{id}.{ext}` (gravação atômica).
-2. O worker carrega o modelo só quando há trabalho e transcreve.
+2. O worker converte o áudio (ffmpeg) e transcreve com o whisper.cpp; o modelo só existe enquanto o `whisper-cli` roda.
 3. O resultado vai para `var/transcripted/{id}.json`.
 4. O JSON é enviado para `API_ENDPOINT` com `X-Whisper-Token` e `App-Domain`; se falhar, é reenviado depois.
-5. Em caso de sucesso, o áudio e o JSON são removidos. O modelo é liberado após o período ocioso.
+5. Em caso de sucesso, o áudio e o JSON são removidos.
 
 ---
 
@@ -147,7 +160,7 @@ Engine: [Piper](https://github.com/OHF-Voice/piper1-gpl) (open-source, roda loca
 |---|---|---|---|
 | Piper | nome do arquivo (`pt_BR-faber-medium`) | local, CPU | masculinas |
 | Edge | `edge:pt-BR-FranciscaNeural` | online, sem chave | femininas e masculina |
-| Kokoro | `kokoro:pf_dora` | local, CPU (~330 MB enquanto carregado) | feminina e masculinas |
+| Kokoro | `kokoro:pf_dora` | local, CPU (~330 MB enquanto carregado; opcional, precisa de torch — fora do servidor de produção) | feminina e masculinas |
 | Gemini | `gemini:Kore` | online, plano gratuito (`GEMINI_API_KEY`) | femininas e masculinas (multilíngues) |
 
 Os motores locais só carregam no primeiro uso e saem da memória depois de `TTS_IDLE_UNLOAD` segundos ociosos. O XTTS-v2 ficou de fora: ele precisa de cerca de 2 GB de RAM, acima do que o servidor compartilhado comporta.
