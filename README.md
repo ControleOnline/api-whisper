@@ -80,7 +80,8 @@ Veja `.env.sample`:
 | Variável | Uso |
 |---|---|
 | `WHISPER_TOKEN` | segredo exigido no header `X-Whisper-Token` do `POST /transcrip` |
-| `API_ENDPOINT` | endpoint da API principal que recebe `{id, domain, text}` |
+| `API_ENDPOINT` | endpoint que recebe `{id, domain, text}` quando o pedido não traz `callback_url` — padrão `{WEBHOOK_BASE_URL}/webhook/transcription` |
+| `WEBHOOK_BASE_URL` | host dos webhooks, sempre aceito em `callback_url` — padrão `https://webhook.controleonline.com` |
 | `API_TOKEN` | segredo enviado no header `X-Whisper-Token` do callback |
 | `WHISPER_MODEL` | modelo (`tiny`, `base`, `small`…) — padrão `base`; arquivo `var/models/ggml-<modelo>.bin` |
 | `WHISPER_THREADS` | threads do whisper.cpp — padrão `2` |

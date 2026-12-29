@@ -24,7 +24,9 @@ META = os.path.join(BASE_DIR, "var/meta")
 
 load_dotenv(os.path.join(BASE_DIR, ".env"))
 
-API_ENDPOINT = os.getenv("API_ENDPOINT", "")
+WEBHOOK_BASE_URL = os.getenv("WEBHOOK_BASE_URL") or "https://webhook.controleonline.com"
+# Used when a request brings no callback_url.
+API_ENDPOINT = os.getenv("API_ENDPOINT") or f"{WEBHOOK_BASE_URL.rstrip('/')}/webhook/transcription"
 CALLBACK_TOKEN = os.getenv("API_TOKEN", "")
 MODEL_NAME = os.getenv("WHISPER_MODEL", "base")
 LANGUAGE = os.getenv("WHISPER_LANGUAGE", "pt")
