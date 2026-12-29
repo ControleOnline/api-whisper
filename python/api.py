@@ -28,6 +28,10 @@ MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "25"))
 # One instance serves dev, staging and production: each request may say where to deliver the text,
 # but only to these hosts (comma separated).
 CALLBACK_HOSTS = {h.strip().lower() for h in os.getenv("CALLBACK_HOSTS", "").split(",") if h.strip()}
+# Callbacks come back through the webhook host (api-whisper#33): always accepted.
+WEBHOOK_BASE_URL = os.getenv("WEBHOOK_BASE_URL") or "https://webhook.controleonline.com"
+CALLBACK_HOSTS.add((urlparse(WEBHOOK_BASE_URL).hostname or "").lower())
+CALLBACK_HOSTS.discard("")
 # Names become paths: only safe characters (no "/", "..", etc.).
 DOMAIN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.:-]{0,190}$")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
